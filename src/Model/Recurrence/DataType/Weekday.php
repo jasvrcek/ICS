@@ -26,7 +26,7 @@ class Weekday
     /**
      * @var array
      */
-    protected $values = array(
+    protected static $values = array(
                 self::SUNDAY => 'SU',
                 self::MONDAY => 'MO',
                 self::TUESDAY => 'TU',
@@ -80,10 +80,27 @@ class Weekday
     }
     
     /**
+     * @param string $weekday SU, MO, TU, WE, TH, FR, or SA
+     * @return Weekday
+     * @throws CalendarRecurrenceException
+     */
+    public static function fromString($weekday)
+    {
+        $weekday = strtoupper(trim($weekday));
+        $key = array_search($weekday, self::$values, true);
+
+        if ($key === false) {
+            throw new CalendarRecurrenceException('Unsupported weekday value in Recurrence Rule (RRULE) string: '.$weekday);
+        }
+
+        return new self($key);
+    }
+
+    /**
      * @return string
      */
     public function __toString()
     {
-        return $this->values[$this->weekday];
+        return self::$values[$this->weekday];
     }
 }
