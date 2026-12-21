@@ -10,8 +10,8 @@ use Jsvrcek\ICS\Model\Recurrence\DataType\WeekdayNum;
 use Jsvrcek\ICS\Exception\CalendarRecurrenceException;
 
 /**
- * @todo BYSECOND, BYMINUTE, BYHOUR, BYMONTHDAY, BYYEARDAY, BYWEEKNO, BYMONTH, BYSETPOS, and WKST
- * are not implemented in the __toString function yet
+ * @todo BYSECOND, BYMINUTE, BYHOUR, BYYEARDAY, BYWEEKNO, and BYSETPOS
+ * are not implemented in __toString() or parse() yet
  *
  * @author justinsvrcek
  * http://tools.ietf.org/html/rfc5545#page-37
@@ -61,8 +61,6 @@ class RecurrenceRule
     private $byDayList = array();
     
     /**
-     * @todo need to add to RecurrenceRule::__toString()
-     *
      * @var array
      */
     private $byMonthDayList = array();
@@ -94,8 +92,6 @@ class RecurrenceRule
     private $bySetPosYearDayList = array();
     
     /**
-     * @todo need to add to RecurrenceRule::__toString()
-     *
      * @var Weekday
      */
     private $weekStart;
@@ -459,7 +455,15 @@ class RecurrenceRule
     }
 
     /**
-     * parses an RRULE string, hydrates self with values
+     * parses an RRULE string and replaces the parts this rule supports.
+     *
+     * Along with FREQ, INTERVAL, UNTIL, and COUNT, this accepts the patterns
+     * Google Calendar writes:
+     * - specific weekdays, such as BYDAY=TU,FR or BYDAY=MO,TU,WE,TH,FR
+     * - nth weekday of the month or year, such as BYDAY=1TU, BYDAY=3FR, or BYDAY=-1FR
+     * - a day of the month, such as BYMONTHDAY=15 or BYMONTHDAY=-1
+     * - a month, such as BYMONTH=11, including with BYDAY or BYMONTHDAY
+     * - week start, such as WKST=SU
      *
      * @param string $rRuleString
      * @return RecurrenceRule
@@ -467,21 +471,35 @@ class RecurrenceRule
      */
     public function parse($rRuleString)
     {
+        $this->resetParsedValues();
+
         //remove RRULE:
-        $string = str_replace(self::KEY, null, $rRuleString);
+        $string = str_replace(self::KEY, '', $rRuleString);
         
         $attributes = explode(';', $string);
         
         foreach ($attributes as $attribute) {
-            list($key, $value) = explode('=', $attribute);
+            $attribute = trim($attribute);
+            if ($attribute === '') {
+                continue;
+            }
+
+            $parts = explode('=', $attribute, 2);
+            if (count($parts) !== 2 || trim($parts[0]) === '') {
+                throw new CalendarRecurrenceException('Invalid Recurrence Rule (RRULE) part: '.$attribute);
+            }
+
+            $key = strtoupper(trim($parts[0]));
+            $value = trim($parts[1]);
             
             switch ($key) {
                 case Frequency::KEY:
-                    if ($valueStringKey = array_search($value, Frequency::$values)) {
-                        $this->setFrequency(new Frequency($valueStringKey));
-                    } else {
+                    $value = strtoupper($value);
+                    $valueStringKey = array_search($value, Frequency::$values, true);
+                    if ($valueStringKey === false) {
                         throw new CalendarRecurrenceException('Unsupported FREQ value in Recurrence Rule (RRULE) string: '.$value);
                     }
+                    $this->setFrequency(new Frequency($valueStringKey));
                     break;
                     
                 case 'INTERVAL':
@@ -496,10 +514,30 @@ class RecurrenceRule
                 case 'COUNT':
                     $this->setCount(intval($value));
                     break;
+
+                case 'BYDAY':
+                    $this->parseByDay($value);
+                    break;
+
+                case 'BYMONTH':
+                    $this->parseByMonth($value);
+                    break;
+
+                case 'BYMONTHDAY':
+                    $this->parseByMonthDay($value);
+                    break;
+
+                case 'WKST':
+                    $this->setWeekStart(Weekday::fromString($value));
+                    break;
                     
                 default:
                     throw new CalendarRecurrenceException('Unsupported attribute in Recurrence Rule (RRULE) string: '.$key);
             }
+        }
+
+        if (!$this->frequency) {
+            throw new CalendarRecurrenceException('Recurrence Rule (RRULE) string must include a FREQ value');
         }
         
         return $this;
@@ -535,8 +573,103 @@ class RecurrenceRule
         if ($this->byMonthDayList) {
             $items[] = 'BYMONTHDAY='.implode(',', $this->byMonthDayList);
         }
+
+        if ($this->weekStart) {
+            $items[] = 'WKST='.$this->weekStart;
+        }
         
         return self::KEY.implode(';', $items);
+    }
+
+    /**
+     * Drops values parse() is responsible for so a new string fully replaces them.
+     */
+    private function resetParsedValues()
+    {
+        $this->frequency = null;
+        $this->until = null;
+        $this->count = null;
+        $this->interval = null;
+        $this->byDayList = array();
+        $this->byMonthList = array();
+        $this->byMonthDayList = array();
+        $this->weekStart = null;
+    }
+
+    /**
+     * @param string $value
+     * @throws CalendarRecurrenceException
+     */
+    private function parseByDay($value)
+    {
+        foreach ($this->splitList($value) as $part) {
+            $this->addByDay(WeekdayNum::fromString($part));
+        }
+    }
+
+    /**
+     * @param string $value
+     * @throws CalendarRecurrenceException
+     */
+    private function parseByMonth($value)
+    {
+        foreach ($this->splitList($value) as $part) {
+            $month = $this->parseInteger($part, 'BYMONTH');
+            if ($month < 1 || $month > 12) {
+                throw new CalendarRecurrenceException('BYMONTH value must be an integer between 1 and 12: '.$part);
+            }
+            $this->addByMonth($month);
+        }
+    }
+
+    /**
+     * @param string $value
+     * @throws CalendarRecurrenceException
+     */
+    private function parseByMonthDay($value)
+    {
+        foreach ($this->splitList($value) as $part) {
+            $monthDay = $this->parseInteger($part, 'BYMONTHDAY');
+            if ($monthDay === 0 || $monthDay < -31 || $monthDay > 31) {
+                throw new CalendarRecurrenceException('BYMONTHDAY value must be a non-zero integer between -31 and 31: '.$part);
+            }
+            $this->addByMonthDay($monthDay);
+        }
+    }
+
+    /**
+     * @param string $value
+     * @return array
+     * @throws CalendarRecurrenceException
+     */
+    private function splitList($value)
+    {
+        $items = array();
+
+        foreach (explode(',', $value) as $part) {
+            $part = trim($part);
+            if ($part === '') {
+                throw new CalendarRecurrenceException('Missing value in Recurrence Rule (RRULE) string');
+            }
+            $items[] = $part;
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param string $value
+     * @param string $key
+     * @return integer
+     * @throws CalendarRecurrenceException
+     */
+    private function parseInteger($value, $key)
+    {
+        if (!preg_match('/^[+-]?\d+$/', $value)) {
+            throw new CalendarRecurrenceException('Invalid '.$key.' value in Recurrence Rule (RRULE) string: '.$value);
+        }
+
+        return (int)$value;
     }
     
     /**
