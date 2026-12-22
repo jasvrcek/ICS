@@ -36,7 +36,9 @@ class Formatter
      */
     public function getFormattedUTCDateTime(\DateTime $dateTime)
     {
-        return $dateTime->setTimezone(new \DateTimeZone('UTC'))
+        $utcDateTime = clone $dateTime;
+
+        return $utcDateTime->setTimezone(new \DateTimeZone('UTC'))
                     ->format(self::DATE_TIME_UTC);
     }
 
