@@ -429,4 +429,31 @@ class CalendarExportTest extends TestCase
 
         $this->assertEquals($expected, $stream);
     }
+
+    public function testGetStreamUTCDoesNotModifyEventDates()
+    {
+        $timezone = new \DateTimeZone('Europe/Paris');
+
+        $event = new CalendarEvent();
+        $event->setStart(new \DateTime('2026-12-22 10:00:00', $timezone))
+            ->setEnd(new \DateTime('2026-12-22 11:00:00', $timezone))
+            ->setSummary('Meeting')
+            ->setUid('event-1');
+
+        $cal = new Calendar();
+        $cal->setProdId('-//Example//Test//EN')
+            ->setTimezone($timezone)
+            ->addEvent($event);
+
+        $ce = new CalendarExport(new CalendarStream(), new Formatter());
+        $ce->addCalendar($cal)->setDateTimeFormat('utc');
+        $stream = $ce->getStream();
+
+        $this->assertTrue(strpos($stream, "DTSTART:20261222T090000Z\r\n") !== false);
+        $this->assertTrue(strpos($stream, "DTEND:20261222T100000Z\r\n") !== false);
+        $this->assertSame('Europe/Paris', $event->getStart()->getTimezone()->getName());
+        $this->assertSame('2026-12-22 10:00:00', $event->getStart()->format('Y-m-d H:i:s'));
+        $this->assertSame('Europe/Paris', $event->getEnd()->getTimezone()->getName());
+        $this->assertSame('2026-12-22 11:00:00', $event->getEnd()->format('Y-m-d H:i:s'));
+    }
 }

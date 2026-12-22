@@ -64,6 +64,20 @@ class FormatterTest extends TestCase
     }
 
     /**
+     * @covers Jsvrcek\ICS\Formatter::getFormattedUTCDateTime
+     */
+    public function testGetFormattedUTCDateTimeDoesNotModifyArgument()
+    {
+        $ce = new Formatter();
+
+        $dateTime = new \DateTime('1998-01-18 23:00:00', new \DateTimeZone('America/New_York'));
+        $ce->getFormattedUTCDateTime($dateTime);
+
+        $this->assertSame('America/New_York', $dateTime->getTimezone()->getName());
+        $this->assertSame('1998-01-18 23:00:00', $dateTime->format('Y-m-d H:i:s'));
+    }
+
+    /**
      * @covers \Jsvrcek\ICS\Utility\Formatter::getFormattedDateTimeWithTimeZone
      */
     public function testGetFormattedLocalDateTimeWithTimeZone()
